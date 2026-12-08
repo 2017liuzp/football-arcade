@@ -69,21 +69,23 @@ def norm_name(s: str) -> str:
 # ================= 1. ClubElo 实时评分 =================
 def fetch_clubelo_map() -> dict[str, float]:
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    url = f"http://api.clubelo.com/{today_str}"
     elo_map = {}
-    try:
-        r = requests.get(url, headers=HEADERS, timeout=20)
-        if r.status_code == 200 and "Club,Country" in r.text:
-            reader = csv.DictReader(io.StringIO(r.text))
-            for row in reader:
-                club = norm_name(row.get("Club", ""))
-                try:
-                    elo_map[club] = round(float(row["Elo"]), 1)
-                except (ValueError, KeyError):
-                    pass
-        print(f"[ClubElo] 已加载 {len(elo_map)} 支球队最新评分")
-    except Exception as e:
-        print(f"[ClubElo] 拉取失败: {e}")
+    for proto in ("https", "http"):
+        url = f"{proto}://api.clubelo.com/{today_str}"
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=8)
+            if r.status_code == 200 and "Club,Country" in r.text:
+                reader = csv.DictReader(io.StringIO(r.text))
+                for row in reader:
+                    club = norm_name(row.get("Club", ""))
+                    try:
+                        elo_map[club] = round(float(row["Elo"]), 1)
+                    except (ValueError, KeyError):
+                        pass
+                print(f"[ClubElo] ({proto}) 已加载 {len(elo_map)} 支球队最新评分")
+                return elo_map
+        except Exception as e:
+            print(f"[ClubElo] ({proto}) 拉取失败: {type(e).__name__}")
     return elo_map
 
 
@@ -240,23 +242,31 @@ def fetch_espn_match_details(slug: str, event_id: str, kickoff_utc: datetime) ->
     return res
 
 
-def collect_matches(days_ahead: int = 3) -> list[dict]:
+def collect_matches(days_ahead: int = 5) -> list[dict]:
     elo_map = fetch_clubelo_map()
     now_utc = datetime.now(timezone.utc)
-    end_utc = now_utc + timedelta(days=days_ahead)
-    date_range = f"{now_utc.strftime('%Y%m%d')}-{end_utc.strftime('%Y%m%d')}"
+    date_list = [(now_utc + timedelta(days=i)).strftime("%Y%m%d") for i in range(days_ahead + 1)]
 
-    matches = []
+    matches, seen_ids = [], set()
     for slug, lg_cn in LEAGUES:
         url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
-        try:
-            r = requests.get(url, params={"dates": date_range}, headers=HEADERS, timeout=15)
-            if r.status_code != 200:
+        events = []
+        for d_str in date_list:
+            try:
+                r = requests.get(url, params={"dates": d_str}, headers=HEADERS, timeout=12)
+                if r.status_code == 200:
+                    events.extend(r.json().get("events") or [])
+                else:
+                    print(f"[ESPN] {lg_cn} {d_str} HTTP {r.status_code}")
+            except Exception as e:
+                print(f"[ESPN] {lg_cn} {d_str} 异常: {type(e).__name__}")
+        print(f"[ESPN] {lg_cn} 原始场次: {len(events)}")
+
+        for ev in events:
+            ev_id = str(ev.get("id") or "")
+            if not ev_id or ev_id in seen_ids:
                 continue
-            events = r.json().get("events") or []
-        except Exception as e:
-            print(f"[ESPN] {lg_cn} 拉取失败: {e}")
-            continue
+            seen_ids.add(ev_id)
 
         for ev in events:
             comps = ev.get("competitions") or []
