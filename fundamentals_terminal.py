@@ -13,11 +13,15 @@ HEADERS = {
 
 # 默认抓取五大联赛，可按需增减（如 eng.2, ned.1, por.1, uefa.champions）
 LEAGUES = [
+    ("uefa.champions", "欧冠"),
+    ("uefa.europa", "欧联"),
+    ("uefa.europa.conf", "欧协联"),
     ("eng.1", "英超"),
     ("esp.1", "西甲"),
     ("ger.1", "德甲"),
     ("ita.1", "意甲"),
     ("fra.1", "法甲"),
+    ("eng.2", "英冠"),
 ]
 
 # ClubElo 与 ESPN 常见队名差异映射（自动模糊匹配兜底）
@@ -446,5 +450,5 @@ def render_arcade_html(matches: list[dict], out_path: str = "index.html"):
 
 
 if __name__ == "__main__":
-    data = collect_matches(days_ahead=3)
+    data = collect_matches(days_ahead=5)
     render_arcade_html(data, "index.html")
